@@ -1,0 +1,24 @@
+{
+  "expo": {
+    "name": "Least Count",
+    "slug": "least-count",
+    "version": "1.0.0",
+    "orientation": "landscape",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "dark",
+    "backgroundColor": "#0b1f17",
+    "splash": { "image": "./assets/splash-icon.png", "resizeMode": "contain", "backgroundColor": "#0b1f17" },
+    "android": {
+      "package": "uk.co.healthcode.leastcount",
+      "adaptiveIcon": {
+        "backgroundColor": "#0b1f17",
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "backgroundImage": "./assets/android-icon-background.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
+      },
+      "predictiveBackGestureEnabled": false
+    },
+    "web": { "favicon": "./assets/favicon.png" },
+    "plugins": ["expo-screen-orientation"]
+  }
+}
