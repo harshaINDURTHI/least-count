@@ -1,49 +1,75 @@
-import React, { useEffect, useRef, useState } from 'react'
-import { Animated, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
+import React, { useEffect, useMemo, useRef, useState } from 'react'
+import { Animated, Modal, Pressable, ScrollView, StyleSheet, Switch, Text, useWindowDimensions, View } from 'react-native'
 import { supabase } from '../lib/supabase'
-import { BACKS, C, FACES, FELTS, usePrefs } from '../lib/themes'
+import { BACKS, FACES, FELTS, useAppColors, usePrefs } from '../lib/themes'
 import type { LedgerRow, Profile } from '../lib/types'
 import PlayingCard from './PlayingCard'
 import { Btn } from './ui'
+import useReducedMotion from '../lib/useReducedMotion'
 
 type Board = { username: string; coins: number; game_wins: number }
 type Props = {
   me: string; visible: boolean; onClose: () => void
-  table?: { canDrop: boolean; dropPenalty: number; onDrop: () => void; onLeave: () => void }
+  table?: {
+    showDrop: boolean; canDrop: boolean; dropPenalty: number
+    onDrop: () => void; onExitRoom: () => void
+  }
 }
 
 export default function SideMenu({ me, visible, onClose, table }: Props) {
+  const colors = useAppColors()
   const { prefs, setPrefs } = usePrefs()
+  const { width } = useWindowDimensions()
+  const reduceMotion = useReducedMotion()
   const [prof, setProf] = useState<Profile | null>(null)
   const [ledger, setLedger] = useState<LedgerRow[]>([])
   const [board, setBoard] = useState<Board[]>([])
+  const [loadError, setLoadError] = useState('')
   const x = useRef(new Animated.Value(-380)).current
+  const s = useMemo(() => makeStyles(colors), [colors])
 
   useEffect(() => {
     if (!visible) return
-    x.setValue(-380)
-    Animated.spring(x, { toValue: 0, useNativeDriver: true, bounciness: 4 }).start()
-    supabase.from('profiles').select('username,coins,games,wins,games_played,game_wins').eq('id', me).single().then(r => setProf(r.data as Profile))
-    supabase.from('coin_ledger').select('id,delta,reason,room_code,created_at').order('id', { ascending: false }).limit(40).then(r => setLedger((r.data ?? []) as LedgerRow[]))
-    supabase.from('profiles').select('username,coins,game_wins').order('coins', { ascending: false }).limit(8).then(r => setBoard((r.data ?? []) as Board[]))
-  }, [visible, me, x])
+    let animation: Animated.CompositeAnimation | undefined
+    if (reduceMotion) {
+      x.setValue(0)
+    } else {
+      x.setValue(-380)
+      animation = Animated.spring(x, { toValue: 0, useNativeDriver: true, bounciness: 4 })
+      animation.start()
+    }
+    let active = true
+    supabase.rpc('side_menu_snapshot').then(({ data, error }) => {
+      if (!active) return
+      if (error) { setLoadError(error.message); return }
+      const snapshot = data as { profile: Profile; ledger: LedgerRow[]; leaderboard: Board[] }
+      setProf(snapshot.profile)
+      setLedger(snapshot.ledger)
+      setBoard(snapshot.leaderboard)
+      setLoadError('')
+    })
+    return () => { active = false; animation?.stop() }
+  }, [visible, me, x, reduceMotion])
 
   const net = ledger.reduce((a, l) => a + l.delta, 0)
   const rate = prof && prof.games > 0 ? Math.round((prof.wins / prof.games) * 100) : 0
   const initial = (prof?.username ?? '?').slice(0, 1).toUpperCase()
 
   return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose} supportedOrientations={['landscape', 'landscape-left', 'landscape-right']}>
+    <Modal visible={visible} transparent animationType={reduceMotion ? 'none' : 'fade'} onRequestClose={onClose} supportedOrientations={['landscape', 'landscape-left', 'landscape-right']}>
       <View style={s.wrap}>
-        <Animated.View style={[s.panel, { transform: [{ translateX: x }] }]}>
+        <Animated.View style={[s.panel, { width: Math.min(380, width * 0.88), transform: [{ translateX: x }] }]} accessibilityViewIsModal>
           <ScrollView contentContainerStyle={{ padding: 18, gap: 16 }}>
+            {loadError ? <Text style={{ color: colors.danger }}>{loadError}</Text> : null}
             <View style={s.head}>
-              <View style={s.avatar}><Text style={s.avatarText}>{initial}</Text></View>
+              <View style={s.avatar}><Text style={[s.avatarText, { color: colors.accentInk }]}>{initial}</Text></View>
               <View style={{ flex: 1 }}>
                 <Text style={s.name}>{prof?.username ?? '…'}</Text>
                 <Text style={s.coins}>🪙 {prof?.coins ?? '…'} coins</Text>
               </View>
-              <Pressable onPress={onClose} hitSlop={12}><Text style={s.close}>✕</Text></Pressable>
+              <Pressable onPress={onClose} hitSlop={12} accessibilityRole="button" accessibilityLabel="Close menu" style={s.closeButton}>
+                <Text style={s.close} accessibilityElementsHidden>✕</Text>
+              </Pressable>
             </View>
 
             <Text style={s.h}>Statistics</Text>
@@ -52,7 +78,7 @@ export default function SideMenu({ me, visible, onClose, table }: Props) {
               <Tile label="Games played" value={prof?.games_played ?? 0} />
               <Tile label="Round wins" value={prof?.wins ?? 0} />
               <Tile label="Round win rate" value={`${rate}%`} />
-              <Tile label="Net coins (recent)" value={`${net >= 0 ? '+' : ''}${net}`} tone={net >= 0 ? C.good : C.danger} />
+              <Tile label="Net coins (recent)" value={`${net >= 0 ? '+' : ''}${net}`} tone={net >= 0 ? colors.good : colors.danger} />
               <Tile label="Rounds played" value={prof?.games ?? 0} />
             </View>
 
@@ -61,7 +87,7 @@ export default function SideMenu({ me, visible, onClose, table }: Props) {
             {ledger.slice(0, 8).map(l => (
               <View key={l.id} style={s.row}>
                 <Text style={s.rowMain}>{l.reason === 'win' ? 'Won pot' : 'Bet staked'} · {l.room_code ?? '—'}</Text>
-                <Text style={{ color: l.delta >= 0 ? C.good : C.danger, fontWeight: '800' }}>{l.delta >= 0 ? '+' : ''}{l.delta}</Text>
+                <Text style={{ color: l.delta >= 0 ? colors.good : colors.danger, fontWeight: '800' }}>{l.delta >= 0 ? '+' : ''}{l.delta}</Text>
               </View>
             ))}
 
@@ -69,7 +95,14 @@ export default function SideMenu({ me, visible, onClose, table }: Props) {
             <Text style={s.sub}>Card back</Text>
             <View style={s.pickRow}>
               {BACKS.map(b => (
-                <Pressable key={b.id} onPress={() => setPrefs({ back: b.id })} style={[s.pick, prefs.back === b.id && s.picked]}>
+                <Pressable
+                  key={b.id}
+                  onPress={() => setPrefs({ back: b.id })}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Card back: ${b.name}`}
+                  accessibilityState={{ selected: prefs.back === b.id }}
+                  style={[s.pick, prefs.back === b.id && s.picked]}
+                >
                   <View style={{ width: 34, height: 48, borderRadius: 5, backgroundColor: b.bg, borderWidth: 2, borderColor: b.line, alignItems: 'center', justifyContent: 'center' }}>
                     <Text style={{ color: b.line }}>{b.glyph}</Text>
                   </View>
@@ -79,7 +112,14 @@ export default function SideMenu({ me, visible, onClose, table }: Props) {
             <Text style={s.sub}>Card face</Text>
             <View style={s.pickRow}>
               {FACES.map(f => (
-                <Pressable key={f.id} onPress={() => setPrefs({ face: f.id })} style={[s.pick, prefs.face === f.id && s.picked, { alignItems: 'center' }]}>
+                <Pressable
+                  key={f.id}
+                  onPress={() => setPrefs({ face: f.id })}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Card face: ${f.name}`}
+                  accessibilityState={{ selected: prefs.face === f.id }}
+                  style={[s.pick, prefs.face === f.id && s.picked, { alignItems: 'center' }]}
+                >
                   <View style={{ width: 34, height: 48, borderRadius: 5, backgroundColor: f.bg, borderWidth: 1.5, borderColor: f.border, alignItems: 'center', justifyContent: 'center' }}>
                     <Text style={{ color: f.red, fontSize: 18 }}>♥</Text>
                   </View>
@@ -94,61 +134,94 @@ export default function SideMenu({ me, visible, onClose, table }: Props) {
             <Text style={s.sub}>Default table for rooms you create</Text>
             <View style={s.pickRow}>
               {FELTS.map(f => (
-                <Pressable key={f.id} onPress={() => setPrefs({ felt: f.id })} style={[s.pick, prefs.felt === f.id && s.picked, { alignItems: 'center' }]}>
+                <Pressable
+                  key={f.id}
+                  onPress={() => setPrefs({ felt: f.id })}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Table felt: ${f.name}`}
+                  accessibilityState={{ selected: prefs.felt === f.id }}
+                  style={[s.pick, prefs.felt === f.id && s.picked, { alignItems: 'center' }]}
+                >
                   <View style={{ width: 44, height: 30, borderRadius: 6, backgroundColor: f.top, borderWidth: 3, borderColor: f.rail }} />
                   <Text style={s.pickName}>{f.name.split(' ')[0]}</Text>
                 </Pressable>
               ))}
             </View>
 
+            <Text style={s.h}>Feedback</Text>
+            <View style={s.soundRow}>
+              <View style={{ flex: 1, gap: 3 }}>
+                <Text style={s.soundTitle}>Game sound effects</Text>
+                <Text style={s.sub}>Muted by default. Haptics still work when sounds are off.</Text>
+              </View>
+              <Switch
+                value={prefs.soundEnabled}
+                onValueChange={soundEnabled => setPrefs({ soundEnabled })}
+                accessibilityLabel="Game sound effects"
+                accessibilityHint="Turn optional gameplay sounds on or off"
+                accessibilityState={{ checked: prefs.soundEnabled }}
+                trackColor={{ false: '#475569', true: colors.accentLine }}
+                thumbColor={prefs.soundEnabled ? colors.gold : '#e2e8f0'}
+              />
+            </View>
+
             <Text style={s.h}>Top players by coins</Text>
             {board.map((b, i) => (
               <View key={b.username} style={s.row}>
                 <Text style={s.rowMain}>{i + 1}. {b.username}</Text>
-                <Text style={{ color: C.gold, fontWeight: '800' }}>🪙 {b.coins}</Text>
+                <Text style={{ color: colors.gold, fontWeight: '800' }}>🪙 {b.coins}</Text>
               </View>
             ))}
 
             {table && (
               <>
                 <Text style={s.h}>This table</Text>
-                <Btn kind="danger" disabled={!table.canDrop} label={`Drop this round (−${table.dropPenalty} pts)`} onPress={() => { onClose(); table.onDrop() }} />
-                {!table.canDrop && <Text style={s.sub}>You can drop on your own turn only.</Text>}
-                <Btn kind="ghost" label="Leave room" onPress={() => { onClose(); table.onLeave() }} />
+                {table.showDrop && (
+                  <>
+                    <Btn kind="danger" disabled={!table.canDrop} label={`Drop this round (−${table.dropPenalty} pts)`} onPress={() => { onClose(); table.onDrop() }} />
+                    {!table.canDrop && <Text style={s.sub}>You can drop on your own turn only.</Text>}
+                  </>
+                )}
+                <Btn kind="ghost" label="Exit room" onPress={() => { onClose(); table.onExitRoom() }} />
               </>
             )}
             <Btn kind="ghost" label="Sign out" onPress={() => supabase.auth.signOut()} />
           </ScrollView>
         </Animated.View>
-        <Pressable style={{ flex: 1 }} onPress={onClose} />
+        <Pressable style={{ flex: 1 }} onPress={onClose} accessibilityRole="button" accessibilityLabel="Close menu" />
       </View>
     </Modal>
   )
 }
 
-const Tile = ({ label, value, tone }: { label: string; value: string | number; tone?: string }) => (
-  <View style={s.tile}><Text style={[s.tileValue, tone ? { color: tone } : null]}>{value}</Text><Text style={s.tileLabel}>{label}</Text></View>
-)
+const Tile = ({ label, value, tone }: { label: string; value: string | number; tone?: string }) => {
+  const colors = useAppColors()
+  const s = useMemo(() => makeStyles(colors), [colors])
+  return <View style={s.tile}><Text style={[s.tileValue, tone ? { color: tone } : null]}>{value}</Text><Text style={s.tileLabel}>{label}</Text></View>
+}
 
-const s = StyleSheet.create({
+const makeStyles = (colors: ReturnType<typeof useAppColors>) => StyleSheet.create({
   wrap: { flex: 1, flexDirection: 'row', backgroundColor: 'rgba(0,0,0,0.55)' },
-  panel: { width: 340, backgroundColor: C.panelSolid, borderRightWidth: 1, borderColor: C.line },
+  panel: { backgroundColor: colors.panelSolid, borderRightWidth: 1, borderColor: colors.line },
   head: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  avatar: { width: 52, height: 52, borderRadius: 26, backgroundColor: C.gold, alignItems: 'center', justifyContent: 'center' },
-  avatarText: { fontSize: 24, fontWeight: '900', color: '#2b1d00' },
-  name: { color: C.text, fontSize: 18, fontWeight: '800' },
-  coins: { color: C.gold, fontWeight: '700', marginTop: 2 },
-  close: { color: C.sub, fontSize: 20 },
-  h: { color: C.gold, fontWeight: '800', fontSize: 12, letterSpacing: 1.2, textTransform: 'uppercase', marginTop: 4 },
-  sub: { color: C.sub, fontSize: 12 },
+  avatar: { width: 52, height: 52, borderRadius: 26, backgroundColor: colors.gold, alignItems: 'center', justifyContent: 'center' },
+  avatarText: { fontSize: 24, fontWeight: '900' },
+  name: { color: colors.text, fontSize: 18, fontWeight: '800' },
+  coins: { color: colors.gold, fontWeight: '700', marginTop: 2 },
+  closeButton: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
+  close: { color: colors.sub, fontSize: 20 },
+  h: { color: colors.gold, fontWeight: '800', fontSize: 12, letterSpacing: 1.2, textTransform: 'uppercase', marginTop: 4 },
+  sub: { color: colors.sub, fontSize: 12 },
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  tile: { width: '31%', flexGrow: 1, backgroundColor: 'rgba(255,255,255,0.07)', borderRadius: 12, padding: 10 },
-  tileValue: { color: C.text, fontSize: 20, fontWeight: '900' },
-  tileLabel: { color: C.sub, fontSize: 10, marginTop: 2 },
-  row: { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 4, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: C.line },
-  rowMain: { color: C.text, fontSize: 13 },
+  tile: { width: '31%', flexGrow: 1, backgroundColor: colors.surfaceOverlay, borderRadius: 12, padding: 10 },
+  tileValue: { color: colors.text, fontSize: 20, fontWeight: '900' },
+  tileLabel: { color: colors.sub, fontSize: 10, marginTop: 2 },
+  row: { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 4, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: colors.line },
+  rowMain: { color: colors.text, fontSize: 13 },
   pickRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   pick: { padding: 5, borderRadius: 10, borderWidth: 2, borderColor: 'transparent' },
-  picked: { borderColor: C.gold, backgroundColor: 'rgba(245,196,81,0.12)' },
-  pickName: { color: C.sub, fontSize: 10, marginTop: 3 },
+  picked: { borderColor: colors.gold, backgroundColor: colors.accentSoft },
+  pickName: { color: colors.sub, fontSize: 10, marginTop: 3 },
+  soundRow: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 12, borderRadius: 12, backgroundColor: colors.surfaceOverlay },
+  soundTitle: { color: colors.text, fontSize: 14, fontWeight: '800' },
 })

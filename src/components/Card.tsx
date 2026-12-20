@@ -25,20 +25,35 @@ export default function Card({
 
   const red = suit(c) === 'H' || suit(c) === 'D'
   const s = SUIT[suit(c)]
-
-  return (
-    <div className={`${cls}${red ? ' red' : ''}${sel ? ' sel' : ''}`} onClick={onClick}>
-      {zero && <i className="zero">0</i>}
-
-      <span className="corner">
+  const suitName = suit(c) === 'H' ? 'hearts'
+    : suit(c) === 'D' ? 'diamonds'
+      : suit(c) === 'C' ? 'clubs' : 'spades'
+  const face = (
+    <>
+      {zero && <i className="zero" aria-label="zero points">0</i>}
+      <span className="corner" aria-hidden="true">
         {rank(c)}<br />{s}
       </span>
-
-      <span className="pip">{s}</span>
-
-      <span className="corner br">
+      <span className="pip" aria-hidden="true">{s}</span>
+      <span className="corner br" aria-hidden="true">
         {rank(c)}<br />{s}
       </span>
-    </div>
+    </>
   )
+
+  const faceClass = `${cls}${red ? ' red' : ''}${sel ? ' sel' : ''}`
+  if (onClick) {
+    return (
+      <button
+        type="button"
+        className={faceClass}
+        onClick={onClick}
+        aria-label={`${rank(c)} of ${suitName}${zero ? ', worth zero points' : ''}`}
+        aria-pressed={!!sel}
+      >
+        {face}
+      </button>
+    )
+  }
+  return <div className={faceClass}>{face}</div>
 }

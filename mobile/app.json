@@ -3,13 +3,20 @@
     "name": "Least Count",
     "slug": "least-count",
     "version": "1.0.0",
-    "orientation": "landscape",
+    "orientation": "default",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "dark",
     "backgroundColor": "#0b1f17",
-    "splash": { "image": "./assets/splash-icon.png", "resizeMode": "contain", "backgroundColor": "#0b1f17" },
+    "splash": {
+      "image": "./assets/splash-icon.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#0b1f17"
+    },
     "android": {
       "package": "uk.co.healthcode.leastcount",
+      "blockedPermissions": [
+        "android.permission.CAMERA"
+      ],
       "adaptiveIcon": {
         "backgroundColor": "#0b1f17",
         "foregroundImage": "./assets/android-icon-foreground.png",
@@ -18,7 +25,39 @@
       },
       "predictiveBackGestureEnabled": false
     },
-    "web": { "favicon": "./assets/favicon.png" },
-    "plugins": ["expo-screen-orientation"]
+    "web": {
+      "favicon": "./assets/favicon.png"
+    },
+    "plugins": [
+      "expo-screen-orientation",
+      [
+        "expo-audio",
+        {
+          "enableBackgroundPlayback": false,
+          "microphonePermission": "Allow Least Count to use your microphone for live voice chat with players in your room.",
+          "recordAudioAndroid": true
+        }
+      ],
+      [
+        "@livekit/react-native-expo-plugin",
+        {
+          "android": {
+            "audioType": "communication"
+          }
+        }
+      ],
+      [
+        "@config-plugins/react-native-webrtc",
+        {
+          "cameraPermission": "Least Count does not use your camera.",
+          "microphonePermission": "Allow Least Count to use your microphone for live voice chat with players in your room."
+        }
+      ]
+    ],
+    "extra": {
+      "eas": {
+        "projectId": "135b9ca3-1a7c-4044-99d8-95847046c7af"
+      }
+    }
   }
 }

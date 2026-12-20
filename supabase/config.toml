@@ -1,0 +1,9 @@
+project_id = "least-count"
+
+[api]
+enabled = true
+schemas = ["public", "graphql_public", "least_count"]
+extra_search_path = ["public", "extensions"]
+
+[functions.livekit-token]
+verify_jwt = true
